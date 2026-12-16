@@ -1,0 +1,6 @@
+# credentials
+config.yaml
+.env
+
+# build output
+bin/

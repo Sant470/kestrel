@@ -1,0 +1,75 @@
+# On every push to main: check the code, build the image, deploy to Cloud Run.
+# One-time Google Cloud setup and the repository variables it needs are in
+# the README, under "Deploy".
+name: deploy
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  SERVICE: kestrel
+  REGION: ${{ vars.GCP_REGION }}
+  IMAGE: ${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/kestrel/kestrel:${{ github.sha }}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: go vet ./...
+      - run: go build ./...
+      - run: go test ./...
+
+  deploy:
+    needs: check
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # lets GitHub sign in to Google without a stored key
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: google-github-actions/auth@v3
+        with:
+          project_id: ${{ vars.GCP_PROJECT_ID }}
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+
+      - uses: google-github-actions/setup-gcloud@v3
+
+      - name: Build and push the image
+        run: |
+          gcloud auth configure-docker "$REGION-docker.pkg.dev" --quiet
+          docker build -t "$IMAGE" .
+          docker push "$IMAGE"
+
+      - id: deploy
+        uses: google-github-actions/deploy-cloudrun@v3
+        with:
+          service: ${{ env.SERVICE }}
+          region: ${{ env.REGION }}
+          image: ${{ env.IMAGE }}
+          # Models and limits; change them here.
+          env_vars: |-
+            OPENAI_BASE_URL=https://api.openai.com/v1
+            OPENAI_MODEL=gpt-6.1-terra
+            OPENAI_PLANNER_MODEL=gpt-5.4
+            OPENAI_WORKER_MODEL=gpt-5.4
+            MAX_RUNS_PER_DAY=20
+            MAX_SEARCHES=3
+          # Keys come from Google Secret Manager, never from the repository.
+          secrets: |-
+            OPENAI_API_KEY=openai-api-key:latest
+            TAVILY_API_KEY=tavily-api-key:latest
+          # Public URL, one instance (so the one-run-at-a-time lock and daily
+          # cap hold), and up to an hour per run.
+          flags: --allow-unauthenticated --max-instances=1 --timeout=3600 --memory=512Mi
+
+      - run: 'echo "Deployed: ${{ steps.deploy.outputs.url }}"'

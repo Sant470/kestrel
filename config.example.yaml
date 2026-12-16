@@ -1,0 +1,29 @@
+# Copy to config.yaml (git-ignored). Any key can also come from the environment:
+# its path in upper case with "." replaced by "_", e.g. OPENAI_API_KEY.
+
+openai:
+  api_key: ""
+  base_url: https://api.openai.com/v1
+  model: gpt-4o-mini
+  # runs the planner and critic at temperature 0 for repeatable plans; must
+  # accept temperature 0 (OPENAI_PLANNER_MODEL)
+  planner_model: gpt-5.4
+  # runs the research engine; must support tool calling (OPENAI_WORKER_MODEL)
+  worker_model: gpt-4o-mini
+
+tavily:
+  api_key: ""
+
+# planner/critic rounds in the reflection loop (MAX_ITERATIONS)
+max_iterations: 3
+
+# tries per task before the supervisor passes on the last result (MAX_ATTEMPTS)
+max_attempts: 2
+
+# web searches a research task may make per attempt; each one costs Tavily
+# credits (MAX_SEARCHES)
+max_searches: 3
+
+# web server only (kestrel serve): goals it runs per day, and its port (PORT)
+max_runs_per_day: 20
+port: "8080"

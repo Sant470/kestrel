@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>kestrel</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #fff; --text: #1d2430; --muted: #5f6b7a; --line: #dde2e8;
+    --accent: #2f6fde; --running: #fde68a; --judging: #ddd6fe; --rework: #fecaca; --done: #bbf7d0;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 960px; margin: 0 auto; padding: 32px 20px 64px; }
+  h1 { margin: 0; font-size: 28px; }
+  .intro { margin: 4px 0 24px; color: var(--muted); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+    padding: 20px; margin-bottom: 16px; }
+  h2 { margin: 0 0 12px; font-size: 17px; }
+  textarea { width: 100%; min-height: 80px; padding: 10px 12px; font: inherit; resize: vertical;
+    border: 1px solid var(--line); border-radius: 8px; }
+  textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 12px; }
+  button { font: inherit; border-radius: 8px; cursor: pointer; }
+  #run { padding: 8px 20px; background: var(--accent); color: #fff; border: 0; font-weight: 600; }
+  #run:disabled { opacity: .5; cursor: default; }
+  .example { padding: 4px 10px; background: none; border: 1px solid var(--line); color: var(--muted);
+    font-size: 14px; }
+  .example:hover { color: var(--text); border-color: var(--muted); }
+  #status { margin-top: 12px; color: var(--muted); min-height: 24px; }
+  #status.fail { color: #b42318; }
+  #diagram { overflow-x: auto; text-align: center; white-space: pre-wrap; }
+  #diagram svg { max-width: 100%; height: auto; }
+  .legend { display: flex; gap: 16px; flex-wrap: wrap; margin-top: 12px; font-size: 14px; color: var(--muted); }
+  .legend span::before { content: ""; display: inline-block; width: 12px; height: 12px; margin-right: 6px;
+    vertical-align: -1px; border: 1px solid #0002; border-radius: 3px; background: var(--c); }
+  #answer { white-space: pre-wrap; overflow-wrap: anywhere; }
+  #answer a { color: var(--accent); }
+  details summary { cursor: pointer; font-weight: 600; }
+  #log { margin: 12px 0 0; max-height: 360px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere;
+    font: 13px/1.45 ui-monospace, Menlo, Consolas, monospace; color: var(--muted); }
+  .agent { display: grid; grid-template-columns: 14px minmax(150px, 1fr) 2fr auto; gap: 4px 12px;
+    align-items: baseline; padding: 8px 0; border-top: 1px solid var(--line); }
+  .agent:first-child { border-top: 0; padding-top: 0; }
+  .agent .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--line); align-self: center; }
+  .agent.working .dot { background: var(--accent); animation: pulse 1.2s ease-in-out infinite; }
+  .agent .name { font-weight: 600; }
+  .agent .role, .agent .calls, .agent .note { color: var(--muted); font-size: 14px; }
+  .agent .doing { color: var(--muted); overflow-wrap: anywhere; }
+  .agent.working .doing { color: var(--text); }
+  .agent .note { grid-column: 3 / 5; overflow-wrap: anywhere; }
+  @keyframes pulse { 50% { opacity: .3; } }
+  @media (max-width: 640px) { .agent { grid-template-columns: 14px 1fr auto; } .agent .doing, .agent .note { grid-column: 2 / 4; } }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>kestrel</h1>
+  <p class="intro">Give it a goal. A planner splits it into a graph of tasks, research tasks search the web
+    in parallel, a judge checks every result, and you get one short answer.</p>
+
+  <section class="card">
+    <form id="form">
+      <textarea id="goal" maxlength="500" placeholder="e.g. Compare LangGraph, CrewAI and AutoGen for a small team building an agent" required></textarea>
+      <div class="row">
+        <button id="run" type="submit">Run</button>
+        <button class="example" type="button">Compare LangGraph, CrewAI and AutoGen for a small team</button>
+        <button class="example" type="button">Should a beginner learn Go or Rust in 2026?</button>
+        <button class="example" type="button">Plan a 3-day trip to Kyoto in spring</button>
+      </div>
+    </form>
+    <div id="status">A run takes a few minutes. One goal runs at a time.</div>
+  </section>
+
+  <section class="card" id="agents-card" hidden>
+    <h2>Agents</h2>
+    <div id="agents"></div>
+  </section>
+
+  <section class="card" id="plan-card" hidden>
+    <h2>Plan</h2>
+    <div id="diagram"></div>
+    <div class="legend">
+      <span style="--c: var(--running)">engine working</span>
+      <span style="--c: var(--judging)">judge checking</span>
+      <span style="--c: var(--rework)">judge asked for rework</span>
+      <span style="--c: var(--done)">done</span>
+    </div>
+  </section>
+
+  <section class="card" id="answer-card" hidden>
+    <h2>Answer</h2>
+    <div id="answer"></div>
+  </section>
+
+  <section class="card" id="log-card" hidden>
+    <details>
+      <summary>Run log</summary>
+      <pre id="log"></pre>
+    </details>
+  </section>
+</main>
+
+<script type="module">
+// Loaded in the background, so the form works before (or without) it.
+const mermaid = import("https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs")
+  .then(({ default: m }) => { m.initialize({ startOnLoad: false, securityLevel: "strict", theme: "neutral" }); return m; });
+
+const $ = (id) => document.getElementById(id);
+let source;      // the open EventSource, if a run is in progress
+let diagram;     // the Mermaid text of the plan
+let nodeIds;     // the node ids in that diagram
+let states;      // node id -> running | judging | rework | done
+let agents;      // agent key -> { on: what it is working on, calls }
+let taskAgent;   // task id -> key of the agent working on it now
+let searches;    // web searches so far
+let renders = Promise.resolve();
+
+// The agents of a run, in the order they first act.
+const AGENTS = [
+  ["planner", "Planner", "drafts the plan as a graph of tasks"],
+  ["critic", "Critic", "reviews the plan"],
+  ["research", "Research engine", "searches the web for a task"],
+  ["analyse", "Analyse engine", "compares and concludes"],
+  ["judge", "Judge", "checks each task's result"],
+  ["answer", "Answer writer", "writes the short answer"],
+];
+
+for (const b of document.querySelectorAll(".example")) {
+  b.onclick = () => { $("goal").value = b.textContent; $("goal").focus(); };
+}
+$("form").onsubmit = (e) => { e.preventDefault(); start($("goal").value.trim()); };
+
+function start(goal) {
+  if (!goal || source) return;
+  diagram = ""; nodeIds = new Set(); states = {}; searches = 0; taskAgent = {};
+  agents = Object.fromEntries(AGENTS.map(([key]) => [key, { on: new Set(), calls: 0, note: "" }]));
+  $("agents-card").hidden = false;
+  renderAgents();
+  $("diagram").innerHTML = ""; $("answer").textContent = ""; $("log").textContent = "";
+  $("plan-card").hidden = $("answer-card").hidden = true;
+  $("log-card").hidden = false;
+  $("run").disabled = true;
+  setStatus("Planning: the planner drafts a graph of tasks and a critic reviews it...");
+
+  source = new EventSource("/run?goal=" + encodeURIComponent(goal));
+  source.addEventListener("log", (e) => onLog(e.data));
+  source.addEventListener("answer", (e) => {
+    states.answer = "done";
+    states.__end__ = "done";
+    render();
+    showAnswer(e.data);
+    setStatus(`Done. ${searches} web search${searches === 1 ? "" : "es"}.`);
+  });
+  source.addEventListener("fail", (e) => setStatus(e.data, true));
+  source.addEventListener("done", () => {
+    for (const a of Object.values(agents)) a.on.clear();
+    renderAgents();
+    finish();
+  });
+  source.onerror = () => { setStatus("Lost the connection to the server.", true); finish(); };
+}
+
+function finish() {
+  if (source) source.close();
+  source = null;
+  $("run").disabled = false;
+}
+
+function setStatus(text, fail = false) {
+  $("status").textContent = text;
+  $("status").className = fail ? "fail" : "";
+}
+
+function onLog(line) {
+  $("log").textContent += line + "\n";
+  $("log").scrollTop = $("log").scrollHeight;
+
+  if (line.includes("```mermaid")) {
+    diagram = line.split("```mermaid")[1].split("```")[0];
+    nodeIds = new Set([...diagram.matchAll(/^\s*([^\s\[]+)\[/gm)].map((m) => m[1]));
+    states.__start__ = "done";
+    $("plan-card").hidden = false;
+    setStatus("Executing the plan: independent tasks run in parallel.");
+    render();
+    return;
+  }
+  let m;
+  if ((m = line.match(/task (\S+): (.*)/))) {
+    const [, id, what] = m;
+    if (what.startsWith("accepted") || what.startsWith("not accepted")) {
+      states[id] = "done";
+      assign(id, null);
+    } else if (what.startsWith("judge asked for rework")) {
+      states[id] = "rework";
+      assign(id, null);
+    } else if (what.startsWith("judge checking")) {
+      states[id] = "judging";
+      assign(id, "judge");
+    } else if ((m = what.match(/^(research|analyse) engine, attempt/))) {
+      states[id] = states[id] === "rework" ? "rework" : "running";
+      assign(id, m[1]);
+    }
+    render();
+  } else if (line.includes("writing the final answer")) {
+    states.answer = "running";
+    work("answer", "writing");
+    setStatus("Writing the final answer...");
+    render();
+  } else if ((m = line.match(/web_search: (.*)/))) {
+    searches++;
+    agents.research.note = "last search: " + m[1];
+  } else if ((m = line.match(/round (\d+): planner drafting/))) {
+    work("planner", `drafting, round ${m[1]}`);
+  } else if ((m = line.match(/round (\d+): critic reviewing/))) {
+    agents.planner.on.clear();
+    work("critic", `reviewing, round ${m[1]}`);
+  } else if ((m = line.match(/round (\d+): (critic asked for changes|invalid DAG)/))) {
+    agents.planner.on.clear(); agents.critic.on.clear();
+    setStatus(`Planning: round ${m[1]}, revising the plan...`);
+  } else if (line.includes("critic approved")) {
+    agents.critic.on.clear();
+  }
+  renderAgents();
+}
+
+// work marks an agent as busy with something; one call to that agent.
+function work(key, what) {
+  agents[key].on.add(what);
+  agents[key].calls++;
+}
+
+// assign moves a task to the agent now working on it (null: none).
+function assign(id, key) {
+  if (taskAgent[id]) agents[taskAgent[id]].on.delete(id);
+  delete taskAgent[id];
+  if (key) { work(key, id); taskAgent[id] = key; }
+}
+
+// Lists the agents: what each is doing now and how often it was called.
+// Task ids and queries come from the model, so everything goes in as text.
+function renderAgents() {
+  const rows = AGENTS.map(([key, name, role]) => {
+    const a = agents[key];
+    const busy = a.on.size > 0;
+    const tasks = ["research", "analyse", "judge"].includes(key);
+    const row = document.createElement("div");
+    row.className = "agent" + (busy ? " working" : "");
+    const cell = (cls, text) => {
+      const el = document.createElement(cls === "who" ? "div" : "span");
+      el.className = cls;
+      if (text !== undefined) el.textContent = text;
+      return el;
+    };
+    const who = cell("who");
+    who.append(cell("name", name), document.createElement("br"), cell("role", role));
+    row.append(
+      cell("dot"), who,
+      cell("doing", busy ? (tasks ? "working on " : "") + [...a.on].join(", ") : "idle"),
+      cell("calls", a.calls === 1 ? "1 call" : `${a.calls} calls`),
+    );
+    if (a.note) row.append(cell("note", a.note));
+    return row;
+  });
+  $("agents").replaceChildren(...rows);
+}
+
+// Draws the plan with each node coloured by its state. Renders run one after
+// another so a slow one cannot overwrite a newer one.
+function render() {
+  if (!diagram) return;
+  const classes = Object.entries(states)
+    .filter(([id]) => nodeIds.has(id) || id === "__start__" || id === "__end__")
+    .map(([id, state]) => `\tclass ${id} ${state}`).join("\n");
+  const text = "flowchart TD\n" + diagram.replace(/^\s*flowchart TD\s*/, "") +
+    "\n\tclassDef running fill:#fde68a,stroke:#b7791f" +
+    "\n\tclassDef judging fill:#ddd6fe,stroke:#6d28d9" +
+    "\n\tclassDef rework fill:#fecaca,stroke:#c53030" +
+    "\n\tclassDef done fill:#bbf7d0,stroke:#2f855a\n" + classes;
+  renders = renders.then(async () => {
+    try {
+      const { svg } = await (await mermaid).render("plan-" + Date.now(), text);
+      $("diagram").innerHTML = svg;
+    } catch (err) {
+      $("diagram").textContent = text;  // no drawing: show the diagram as text
+    }
+  });
+}
+
+// The answer comes from a model that read web pages: insert it as text, and
+// turn only http(s) URLs into links.
+function showAnswer(text) {
+  const out = $("answer");
+  out.textContent = "";
+  let last = 0;
+  for (const m of text.matchAll(/https?:\/\/[^\s)\]>"']+/g)) {
+    out.append(text.slice(last, m.index));
+    const a = document.createElement("a");
+    a.href = m[0]; a.textContent = m[0]; a.target = "_blank"; a.rel = "noopener noreferrer";
+    out.append(a);
+    last = m.index + m[0].length;
+  }
+  out.append(text.slice(last));
+  $("answer-card").hidden = false;
+}
+</script>
+</body>
+</html>

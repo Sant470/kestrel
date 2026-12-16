@@ -1,0 +1,6 @@
+# never put credentials in the image: keys come from the host's secrets
+config.yaml
+.env
+bin/
+.git/
+.github/
