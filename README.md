@@ -178,9 +178,9 @@ gcloud services enable run.googleapis.com artifactregistry.googleapis.com \
 # where the images go
 gcloud artifacts repositories create kestrel --repository-format=docker --location=$REGION
 
-# the keys: paste each one, then press Enter and Ctrl-D
-gcloud secrets create openai-api-key --data-file=-
-gcloud secrets create tavily-api-key --data-file=-
+# the keys: type each one when asked (not shown, not kept in shell history)
+read -rsp "OpenAI key: " K && printf %s "$K" | gcloud secrets create openai-api-key --data-file=- ; unset K
+read -rsp "Tavily key: " K && printf %s "$K" | gcloud secrets create tavily-api-key --data-file=- ; unset K
 for s in openai-api-key tavily-api-key; do
   gcloud secrets add-iam-policy-binding $s --role=roles/secretmanager.secretAccessor \
     --member=serviceAccount:$PROJECT_NUMBER-compute@developer.gserviceaccount.com
@@ -212,8 +212,8 @@ gh variable set GCP_WIF_PROVIDER --repo $REPO \
 
 Then push to `main`. The workflow's last step prints the URL. Models and limits
 for the deployed app are set in the workflow's `env_vars`. To change a key, add a
-new version of its secret (`gcloud secrets versions add openai-api-key --data-file=-`)
-and redeploy.
+new version of its secret (the same `read ... | gcloud secrets versions add
+openai-api-key --data-file=-` pattern) and redeploy.
 
 To try the image locally: `docker build -t kestrel . && docker run -p 8080:8080
 -e OPENAI_API_KEY=... -e TAVILY_API_KEY=... -e OPENAI_MODEL=... -e OPENAI_WORKER_MODEL=...

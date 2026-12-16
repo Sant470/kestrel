@@ -58,8 +58,8 @@ jobs:
           image: ${{ env.IMAGE }}
           # Models and limits; change them here.
           env_vars: |-
-            OPENAI_BASE_URL=https://api.openai.com/v1
-            OPENAI_MODEL=gpt-6.1-terra
+            OPENAI_BASE_URL=https://aibe.mygreatlearning.com/openai/v1
+            OPENAI_MODEL=gpt-5.4
             OPENAI_PLANNER_MODEL=gpt-5.4
             OPENAI_WORKER_MODEL=gpt-5.4
             MAX_RUNS_PER_DAY=20
